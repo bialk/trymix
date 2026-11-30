@@ -5,6 +5,9 @@
 #include <thread>
 #include <atomic>
 #include <sstream>
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
 #include <glm/glm.hpp>
 #include "apputil/parallelWithBarrier.h"
 
@@ -16,10 +19,15 @@
  */
 
 
-std::vector<size_t> boxesForGauss(float sigma, size_t n)
+std::vector<size_t> boxesForGauss(float sigma, size_t n, size_t w, size_t h)
 {
+  if(n == 0 || !std::isfinite(sigma) || sigma < 0 ||
+     double(sigma) > (std::numeric_limits<int>::max() - 3) / 2)
+    throw std::invalid_argument("Invalid Gaussian blur radius or pass count");
+
   // Ideal averaging filter width
-  float wIdeal = std::sqrt((12.0f * sigma*sigma / float(n)) + 1.0f);
+  const double variance = double(sigma) * sigma;
+  double wIdeal = std::sqrt((12.0 * variance / double(n)) + 1.0);
 
   size_t wl = size_t(std::floor(wIdeal));
   if(wl % 2 == 0)
@@ -27,13 +35,20 @@ std::vector<size_t> boxesForGauss(float sigma, size_t n)
 
   size_t wu = wl + 2;
 
-  auto mIdeal = (12 * sigma*sigma - n * wl*wl - 4 * n*wl - 3 * n) / (-4 * wl - 4);
-  size_t m = size_t(std::round(mIdeal));
+  const double lowerWidth = double(wl);
+  const double mIdeal = (12 * variance - double(n) * lowerWidth * lowerWidth -
+                        4 * double(n) * lowerWidth - 3 * double(n)) /
+                       (-4 * lowerWidth - 4);
+  const size_t m = size_t(std::clamp(std::round(mIdeal), 0.0, double(n)));
 
   std::vector<size_t> sizes(n);
   for (size_t i=0; i<n; i++)
     sizes[i] = i < m ? wl : wu;
 
+  // Check that every blur window fits both image dimensions before processing.
+  for(const size_t width : sizes)
+    if(width > w || width > h)
+      throw std::invalid_argument("Blur window must fit both image dimensions");
   return sizes;
 }
 
@@ -54,105 +69,50 @@ inline void setf3(float* dst, float3 const& v, size_t index = 0)
 }
 
 //##################################################################################################
-void boxBlurH_4(float* scl_, float* tcl_, size_t w, size_t h, size_t r)
+namespace {
+// The caller validates 2*r + 1 <= length once before processing the image.
+void boxBlurLine(float* src, float* dst, size_t length, size_t stride, size_t r)
 {
-  const int nCnl = 3;
-  const size_t nHead = r+1;
-  const size_t nTail = r;
-  const size_t nBody = w-(nHead+nTail);
+  const float scale = 1.0f / float(2 * r + 1);
+  const float3 first = getf3(src);
+  const float3 last = getf3(src, (length - 1) * stride);
+  float3 sum = float(r + 1) * first;
+  size_t sourceIndex = 0;
+  for(size_t j = 0; j < r; ++j, sourceIndex += stride)
+    sum += getf3(src, sourceIndex);
+  size_t incoming = r * stride;
+  size_t outgoing = 0;
+  size_t target = 0;
+  for(size_t x = 0; x <= r; ++x, incoming += stride, target += stride) {
+    sum += getf3(src, incoming) - first;
+    setf3(dst, sum * scale, target);
+  }
+  for(size_t x = r + 1; x < length - r; ++x, incoming += stride, outgoing += stride, target += stride) {
+    sum += getf3(src, incoming) - getf3(src, outgoing);
+    setf3(dst, sum * scale, target);
+  }
+  for(size_t x = length - r; x < length; ++x, outgoing += stride, target += stride) {
+    sum += last - getf3(src, outgoing);
+    setf3(dst, sum * scale, target);
+  }
+}
+} // namespace
 
-  const float iarr = 1.0f / float(r + r + 1);
-
-  std::atomic<std::size_t> c{0};
-  parallelWithRunLoop([&](auto /*threadTotal*/, auto /*threadNum*/, auto& /*bwc*/)
-  // parallel([&](auto /*threadNum*/)
-  {
-    for(size_t i = c++;i<h; i=c++)
-    {
-      float* scl = scl_ + w * i* nCnl;
-      float* tcl = tcl_ + w * i* nCnl;
-
-      float* liSCL = scl;
-      float* riSCL = scl+r*nCnl;
-      float* tiTCL = tcl;
-
-      float3 fv  = getf3(scl);
-      float3 lv  = getf3(scl, w - 1);
-      float3 val = float(r + 1) * fv;
-
-      for(size_t j=0; j<r; j++)
-        val += getf3(scl, j);
-
-      for(float* tiTCLMax=tiTCL+nHead*nCnl; tiTCL<tiTCLMax; riSCL+=nCnl, tiTCL+=nCnl)
-      {
-        val += getf3(riSCL) - fv;
-        setf3(tiTCL, val*iarr);
-      }
-
-      for(float* tiTCLMax=tiTCL+nBody*nCnl; tiTCL<tiTCLMax; liSCL+=nCnl, riSCL+=nCnl, tiTCL+=nCnl)
-      {
-        val += getf3(riSCL) - getf3(liSCL);
-        setf3(tiTCL, val*iarr);
-      }
-
-      for(float* tiTCLMax=tiTCL+nTail*nCnl; tiTCL<tiTCLMax; liSCL+=nCnl, tiTCL+=nCnl)
-      {
-        val += lv - getf3(liSCL);
-        setf3(tiTCL, val*iarr);
-      }
-    }
+void boxBlurH_4(float* scl, float* tcl, size_t w, size_t h, size_t r)
+{
+  std::atomic<size_t> nextRow{0};
+  parallel([&](auto) {
+    for(size_t row = nextRow++; row < h; row = nextRow++)
+      boxBlurLine(scl + row * w * 3, tcl + row * w * 3, w, 1, r);
   });
 }
 
-//##################################################################################################
-void boxBlurT_4(float* scl_, float* tcl_, size_t w, size_t h, size_t r)
+void boxBlurT_4(float* scl, float* tcl, size_t w, size_t h, size_t r)
 {
-  const int nCnl = 3;
-  const float iarr = 1.0f / float(r + r + 1);
-
-  std::atomic<std::size_t> c{0};
-  parallel([&](auto /*threadNum*/)
-  {
-    for(size_t i = c++; i < w; i = c++){
-
-      float* scl = scl_ + i * nCnl;
-      float* tcl = tcl_ + i * nCnl;
-
-      size_t ti = 0;
-      size_t li = 0;
-      size_t ri = r * w;
-
-      float3 fv = getf3(scl);
-      float3 lv = getf3(scl, w * (h - 1));
-      float3 val = float(r + 1)*fv;
-
-      for(size_t j=0; j<r; j++)
-        val += getf3(scl, j * w);
-
-      for(size_t j=0; j<=r; j++)
-      {
-        val += getf3(scl, ri) - fv;
-        setf3(tcl, val*iarr, ti);
-        ri += w; ti += w;
-      }
-
-      for(size_t j=r+1; j<h-r; j++)
-      {
-        val += getf3(scl, ri) - getf3(scl, li);
-        setf3(tcl, val*iarr, ti);
-        li += w;
-        ri += w;
-        ti += w;
-      }
-
-      for(size_t j=h-r; j<h; j++)
-      {
-        val += lv-getf3(scl,li);
-        setf3(tcl, val*iarr, ti);
-        li += w;
-        ti += w;
-      }
-    }
+  std::atomic<size_t> nextColumn{0};
+  parallel([&](auto) {
+    for(size_t column = nextColumn++; column < w; column = nextColumn++)
+      boxBlurLine(scl + column * 3, tcl + column * 3, h, w, r);
   });
 }
 
@@ -169,7 +129,13 @@ void boxBlur_4(float* scl, float* tcl, size_t w, size_t h, size_t r)
 ////##################################################################################################
 void gaussBlur_4_cpu(float* scl, float* tcl, size_t w, size_t h, size_t r)
 {
-  std::vector<size_t> bxs = boxesForGauss(float(r), 3);
+  if(w == 0 || h == 0)
+    return;
+  if(!scl || !tcl || scl == tcl)
+    throw std::invalid_argument("Blur requires separate, non-null image buffers");
+  if(w > std::numeric_limits<size_t>::max() / (3 * sizeof(float)) / h)
+    throw std::length_error("Blur image dimensions are too large");
+  std::vector<size_t> bxs = boxesForGauss(float(r), 3, w, h);
 //  boxBlur_4(scl, tcl, w, h, (bxs[0] - 1) / 2);
 //  boxBlur_4(tcl, scl, w, h, (bxs[1] - 1) / 2);
 //  boxBlur_4(scl, tcl, w, h, (bxs[2] - 1) / 2);
@@ -196,27 +162,6 @@ void gaussBlur_4_cpu(float* scl, float* tcl, size_t w, size_t h, size_t r)
  * \param n number of boxes
  * \return
  */
-std::vector<size_t> boxesForGauss(float sigma, size_t n)
-{
-  // Ideal averaging filter width
-  float wIdeal = std::sqrt((12.0f * sigma*sigma / float(n)) + 1.0f);
-
-  size_t wl = size_t(std::floor(wIdeal));
-  if(wl % 2 == 0)
-    wl--;
-
-  size_t wu = wl + 2;
-
-  auto mIdeal = (12 * sigma*sigma - n * wl*wl - 4 * n*wl - 3 * n) / (-4 * wl - 4);
-  size_t m = size_t(std::round(mIdeal));
-
-  std::vector<size_t> sizes(n);
-  for (size_t i=0; i<n; i++)
-    sizes[i] = i < m ? wl : wu;
-
-  return sizes;
-}
-
 //##################################################################################################
 void boxBlurH_4(float* scl_, float* tcl_, size_t w, size_t h, size_t r)
 {
@@ -343,7 +288,7 @@ void boxBlur_4(float* scl, float* tcl, size_t w, size_t h, size_t r)
 //##################################################################################################
 void gaussBlur_4(float* scl, float* tcl, size_t w, size_t h, size_t r)
 {
-  std::vector<size_t> bxs = boxesForGauss(float(r), 3);
+  std::vector<size_t> bxs = boxesForGauss(float(r), 3, w, h);
   boxBlur_4(scl, tcl, w, h, (bxs[0] - 1) / 2);
   boxBlur_4(tcl, scl, w, h, (bxs[1] - 1) / 2);
   boxBlur_4(scl, tcl, w, h, (bxs[2] - 1) / 2);

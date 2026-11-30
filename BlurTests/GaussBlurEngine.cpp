@@ -6,6 +6,8 @@
 #include <vector>
 // building kernels
 #include <sstream>
+#include <limits>
+#include <stdexcept>
 
 #ifdef OpenCL_FOUND
 #define CL_HPP_ENABLE_EXCEPTIONS
@@ -14,192 +16,137 @@
 
 #include <CL/opencl.hpp>
 
-#define CaseReturnString(x) case x: return #x;
-
 namespace
 {
 
-const char *opencl_errstr(cl_int err)
+#define CaseReturnString(x) case x: return #x;
+
+const char *opencl_errstr(cl_int err) noexcept
 {
     switch (err)
     {
-        CaseReturnString(CL_SUCCESS                        )
-        CaseReturnString(CL_DEVICE_NOT_FOUND               )
-        CaseReturnString(CL_DEVICE_NOT_AVAILABLE           )
-        CaseReturnString(CL_COMPILER_NOT_AVAILABLE         )
-        CaseReturnString(CL_MEM_OBJECT_ALLOCATION_FAILURE  )
-        CaseReturnString(CL_OUT_OF_RESOURCES               )
-        CaseReturnString(CL_OUT_OF_HOST_MEMORY             )
-        CaseReturnString(CL_PROFILING_INFO_NOT_AVAILABLE   )
-        CaseReturnString(CL_MEM_COPY_OVERLAP               )
-        CaseReturnString(CL_IMAGE_FORMAT_MISMATCH          )
-        CaseReturnString(CL_IMAGE_FORMAT_NOT_SUPPORTED     )
-        CaseReturnString(CL_BUILD_PROGRAM_FAILURE          )
-        CaseReturnString(CL_MAP_FAILURE                    )
-        CaseReturnString(CL_MISALIGNED_SUB_BUFFER_OFFSET   )
-        CaseReturnString(CL_COMPILE_PROGRAM_FAILURE        )
-        CaseReturnString(CL_LINKER_NOT_AVAILABLE           )
-        CaseReturnString(CL_LINK_PROGRAM_FAILURE           )
-        CaseReturnString(CL_DEVICE_PARTITION_FAILED        )
-        CaseReturnString(CL_KERNEL_ARG_INFO_NOT_AVAILABLE  )
-        CaseReturnString(CL_INVALID_VALUE                  )
-        CaseReturnString(CL_INVALID_DEVICE_TYPE            )
-        CaseReturnString(CL_INVALID_PLATFORM               )
-        CaseReturnString(CL_INVALID_DEVICE                 )
-        CaseReturnString(CL_INVALID_CONTEXT                )
-        CaseReturnString(CL_INVALID_QUEUE_PROPERTIES       )
-        CaseReturnString(CL_INVALID_COMMAND_QUEUE          )
-        CaseReturnString(CL_INVALID_HOST_PTR               )
-        CaseReturnString(CL_INVALID_MEM_OBJECT             )
+        CaseReturnString(CL_SUCCESS)
+        CaseReturnString(CL_DEVICE_NOT_FOUND)
+        CaseReturnString(CL_DEVICE_NOT_AVAILABLE)
+        CaseReturnString(CL_COMPILER_NOT_AVAILABLE)
+        CaseReturnString(CL_MEM_OBJECT_ALLOCATION_FAILURE)
+        CaseReturnString(CL_OUT_OF_RESOURCES)
+        CaseReturnString(CL_OUT_OF_HOST_MEMORY)
+        CaseReturnString(CL_PROFILING_INFO_NOT_AVAILABLE)
+        CaseReturnString(CL_MEM_COPY_OVERLAP)
+        CaseReturnString(CL_IMAGE_FORMAT_MISMATCH)
+        CaseReturnString(CL_IMAGE_FORMAT_NOT_SUPPORTED)
+        CaseReturnString(CL_BUILD_PROGRAM_FAILURE)
+        CaseReturnString(CL_MAP_FAILURE)
+        CaseReturnString(CL_MISALIGNED_SUB_BUFFER_OFFSET)
+        CaseReturnString(CL_COMPILE_PROGRAM_FAILURE)
+        CaseReturnString(CL_LINKER_NOT_AVAILABLE)
+        CaseReturnString(CL_LINK_PROGRAM_FAILURE)
+        CaseReturnString(CL_DEVICE_PARTITION_FAILED)
+        CaseReturnString(CL_KERNEL_ARG_INFO_NOT_AVAILABLE)
+        CaseReturnString(CL_INVALID_VALUE)
+        CaseReturnString(CL_INVALID_DEVICE_TYPE)
+        CaseReturnString(CL_INVALID_PLATFORM)
+        CaseReturnString(CL_INVALID_DEVICE)
+        CaseReturnString(CL_INVALID_CONTEXT)
+        CaseReturnString(CL_INVALID_QUEUE_PROPERTIES)
+        CaseReturnString(CL_INVALID_COMMAND_QUEUE)
+        CaseReturnString(CL_INVALID_HOST_PTR)
+        CaseReturnString(CL_INVALID_MEM_OBJECT)
         CaseReturnString(CL_INVALID_IMAGE_FORMAT_DESCRIPTOR)
-        CaseReturnString(CL_INVALID_IMAGE_SIZE             )
-        CaseReturnString(CL_INVALID_SAMPLER                )
-        CaseReturnString(CL_INVALID_BINARY                 )
-        CaseReturnString(CL_INVALID_BUILD_OPTIONS          )
-        CaseReturnString(CL_INVALID_PROGRAM                )
-        CaseReturnString(CL_INVALID_PROGRAM_EXECUTABLE     )
-        CaseReturnString(CL_INVALID_KERNEL_NAME            )
-        CaseReturnString(CL_INVALID_KERNEL_DEFINITION      )
-        CaseReturnString(CL_INVALID_KERNEL                 )
-        CaseReturnString(CL_INVALID_ARG_INDEX              )
-        CaseReturnString(CL_INVALID_ARG_VALUE              )
-        CaseReturnString(CL_INVALID_ARG_SIZE               )
-        CaseReturnString(CL_INVALID_KERNEL_ARGS            )
-        CaseReturnString(CL_INVALID_WORK_DIMENSION         )
-        CaseReturnString(CL_INVALID_WORK_GROUP_SIZE        )
-        CaseReturnString(CL_INVALID_WORK_ITEM_SIZE         )
-        CaseReturnString(CL_INVALID_GLOBAL_OFFSET          )
-        CaseReturnString(CL_INVALID_EVENT_WAIT_LIST        )
-        CaseReturnString(CL_INVALID_EVENT                  )
-        CaseReturnString(CL_INVALID_OPERATION              )
-        CaseReturnString(CL_INVALID_GL_OBJECT              )
-        CaseReturnString(CL_INVALID_BUFFER_SIZE            )
-        CaseReturnString(CL_INVALID_MIP_LEVEL              )
-        CaseReturnString(CL_INVALID_GLOBAL_WORK_SIZE       )
-        CaseReturnString(CL_INVALID_PROPERTY               )
-        CaseReturnString(CL_INVALID_IMAGE_DESCRIPTOR       )
-        CaseReturnString(CL_INVALID_COMPILER_OPTIONS       )
-        CaseReturnString(CL_INVALID_LINKER_OPTIONS         )
-        CaseReturnString(CL_INVALID_DEVICE_PARTITION_COUNT )
+        CaseReturnString(CL_INVALID_IMAGE_SIZE)
+        CaseReturnString(CL_INVALID_SAMPLER)
+        CaseReturnString(CL_INVALID_BINARY)
+        CaseReturnString(CL_INVALID_BUILD_OPTIONS)
+        CaseReturnString(CL_INVALID_PROGRAM)
+        CaseReturnString(CL_INVALID_PROGRAM_EXECUTABLE)
+        CaseReturnString(CL_INVALID_KERNEL_NAME)
+        CaseReturnString(CL_INVALID_KERNEL_DEFINITION)
+        CaseReturnString(CL_INVALID_KERNEL)
+        CaseReturnString(CL_INVALID_ARG_INDEX)
+        CaseReturnString(CL_INVALID_ARG_VALUE)
+        CaseReturnString(CL_INVALID_ARG_SIZE)
+        CaseReturnString(CL_INVALID_KERNEL_ARGS)
+        CaseReturnString(CL_INVALID_WORK_DIMENSION)
+        CaseReturnString(CL_INVALID_WORK_GROUP_SIZE)
+        CaseReturnString(CL_INVALID_WORK_ITEM_SIZE)
+        CaseReturnString(CL_INVALID_GLOBAL_OFFSET)
+        CaseReturnString(CL_INVALID_EVENT_WAIT_LIST)
+        CaseReturnString(CL_INVALID_EVENT)
+        CaseReturnString(CL_INVALID_OPERATION)
+        CaseReturnString(CL_INVALID_GL_OBJECT)
+        CaseReturnString(CL_INVALID_BUFFER_SIZE)
+        CaseReturnString(CL_INVALID_MIP_LEVEL)
+        CaseReturnString(CL_INVALID_GLOBAL_WORK_SIZE)
+        CaseReturnString(CL_INVALID_PROPERTY)
+        CaseReturnString(CL_INVALID_IMAGE_DESCRIPTOR)
+        CaseReturnString(CL_INVALID_COMPILER_OPTIONS)
+        CaseReturnString(CL_INVALID_LINKER_OPTIONS)
+        CaseReturnString(CL_INVALID_DEVICE_PARTITION_COUNT)
+        CaseReturnString(CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST)
+        CaseReturnString(CL_INVALID_PIPE_SIZE)
+        CaseReturnString(CL_INVALID_DEVICE_QUEUE)
         default: return "Unknown OpenCL error code";
     }
 }
+#undef CaseReturnString
 
 const char kernel_boxBlurH_4[] =
 R"V0G0N(
-
-float3 getf3(float* v, size_t index){
+float3 getf3(global const float* v, size_t index) {
   index *= 3;
-  return (float3)(v[index], v[index+1], v[index+2]);
+  return (float3)(v[index], v[index + 1], v[index + 2]);
 }
 
-void setf3(float* dst, size_t index, float3 v){
+void setf3(global float* dst, size_t index, float3 value) {
   index *= 3;
-  dst[index+0] = v.x;
-  dst[index+1] = v.y;
-  dst[index+2] = v.z;
+  dst[index] = value.x;
+  dst[index + 1] = value.y;
+  dst[index + 2] = value.z;
 }
 
-void kernel boxBlurH_4(global float* scl_, global float* tcl_, int w, int h, int r)
-{
-  const size_t width = (size_t)w;
-  const size_t radius = (size_t)r;
-  const size_t nCnl = 3;
-  const size_t nHead = radius + 1;
-  const size_t nTail = radius;
-  const size_t nBody = width - (nHead + nTail);
-
-  const float iarr = 1.0f / (float)(radius + radius + 1);
-
-  const size_t i = get_global_id(0);
-
-  float* scl = scl_ + width * i * nCnl;
-  float* tcl = tcl_ + width * i * nCnl;
-
-  float* liSCL = scl;
-  float* riSCL = scl + radius * nCnl;
-  float* tiTCL = tcl;
-
-  float3 fv  = getf3(scl,0);
-  float3 lv  = getf3(scl, width - 1);
-  float3 val = (float)(radius + 1) * fv;
-
-  for(size_t j=0; j<radius; j++)
-    val += getf3(scl, j);
-
-  for(float* tiTCLMax=tiTCL+nHead*nCnl; tiTCL<tiTCLMax; riSCL+=nCnl, tiTCL+=nCnl)
-  {
-    val += getf3(riSCL,0) - fv;
-    setf3(tiTCL, 0 , val*iarr);
+// The host validates 2*radius + 1 <= length before submitting any kernels.
+void boxBlurLine(global const float* src, global float* dst,
+                 size_t length, size_t stride, size_t radius) {
+  const float scale = 1.0f / (float)(2 * radius + 1);
+  const float3 first = getf3(src, 0);
+  const float3 last = getf3(src, (length - 1) * stride);
+  float3 sum = (float)(radius + 1) * first;
+  size_t sourceIndex = 0;
+  for(size_t j = 0; j < radius; ++j, sourceIndex += stride)
+    sum += getf3(src, sourceIndex);
+  size_t incoming = radius * stride;
+  size_t outgoing = 0;
+  size_t target = 0;
+  for(size_t x = 0; x <= radius; ++x, incoming += stride, target += stride) {
+    sum += getf3(src, incoming) - first;
+    setf3(dst, target, sum * scale);
   }
-
-
-  for(float* tiTCLMax=tiTCL+nBody*nCnl; tiTCL<tiTCLMax; liSCL+=nCnl, riSCL+=nCnl, tiTCL+=nCnl)
-  {
-    val += getf3(riSCL,0) - getf3(liSCL,0);
-    setf3(tiTCL, 0 , val*iarr);
+  for(size_t x = radius + 1; x < length - radius; ++x, incoming += stride, outgoing += stride, target += stride) {
+    sum += getf3(src, incoming) - getf3(src, outgoing);
+    setf3(dst, target, sum * scale);
   }
-
-
-  for(float* tiTCLMax=tiTCL+nTail*nCnl; tiTCL<tiTCLMax; liSCL+=nCnl, tiTCL+=nCnl)
-  {
-    val += lv - getf3(liSCL,0);
-    setf3(tiTCL, 0 , val*iarr);
+  for(size_t x = length - radius; x < length; ++x, outgoing += stride, target += stride) {
+    sum += last - getf3(src, outgoing);
+    setf3(dst, target, sum * scale);
   }
+}
+
+void kernel boxBlurH_4(global const float* src, global float* dst,
+                      int w, int h, int r) {
+  const size_t row = get_global_id(0);
+  const size_t offset = row * (size_t)w * 3;
+  boxBlurLine(src + offset, dst + offset, (size_t)w, 1, (size_t)r);
 }
 )V0G0N";
 
-
-
-const char  kernel_boxBlurT_4[] =
+const char kernel_boxBlurT_4[] =
 R"V0G0N(
-void kernel boxBlurT_4(global float* scl_, global float* tcl_, int w, int h, int r)
-{
-  const size_t width = (size_t)w;
-  const size_t height = (size_t)h;
-  const size_t radius = (size_t)r;
-  const size_t nCnl = 3;
-  const float iarr = 1.0f / (float)(radius + radius + 1);
-
-  size_t const i = get_global_id(0);
-
-  float* scl = scl_ + i * nCnl;
-  float* tcl = tcl_ + i * nCnl;
-
-  size_t ti = 0;
-  size_t li = 0;
-  size_t ri = radius * width;
-
-  float3 fv = getf3(scl, 0);
-  float3 lv = getf3(scl, width * (height - 1));
-  float3 val = (float)(radius + 1) * fv;
-
-  for(size_t j=0; j<radius; j++)
-    val += getf3(scl, j * width);
-
-  for(size_t j=0; j<=radius; j++)
-  {
-    val += getf3(scl, ri) - fv;
-    setf3(tcl, ti,val*iarr);
-    ri += width; ti += width;
-  }
-
-  for(size_t j=radius+1; j<height-radius; j++)
-  {
-    val += getf3(scl, ri) - getf3(scl, li);
-    setf3(tcl,ti, val*iarr);
-    li += width;
-    ri += width;
-    ti += width;
-  }
-
-  for(size_t j=height-radius; j<height; j++)
-  {
-    val += lv-getf3(scl,li);
-    setf3(tcl,ti, val*iarr);
-    li += width;
-    ti += width;
-  }
+void kernel boxBlurT_4(global const float* src, global float* dst,
+                      int w, int h, int r) {
+  const size_t column = get_global_id(0);
+  const size_t offset = column * 3;
+  boxBlurLine(src + offset, dst + offset, (size_t)h, (size_t)w, (size_t)r);
 }
 )V0G0N";
 
@@ -274,54 +221,51 @@ public:
   void doBlur(float* scl, size_t w, size_t h, size_t r)
   {
     if(!isFailed()){
-      //For arrays source, target, we need to allocate the space on the device:
-      size_t bufSize = sizeof(float)*h*w*3;
+      try {
+        const auto bxs = boxesForGauss(float(r), 3, w, h);
+        //For arrays source, target, we need to allocate the space on the device:
+        size_t bufSize = sizeof(float)*h*w*3;
 
-      // create buffers on the device
-      cl::Buffer buffer_A(context,CL_MEM_READ_WRITE, bufSize);
-      cl::Buffer buffer_B(context,CL_MEM_READ_WRITE, bufSize);
+        // create buffers on the device
+        cl::Buffer buffer_A(context,CL_MEM_READ_WRITE, bufSize);
+        cl::Buffer buffer_B(context,CL_MEM_READ_WRITE, bufSize);
 
-      //write arrays A and B to the device
-      queue.enqueueWriteBuffer(buffer_A,CL_TRUE,0, bufSize, scl);
-      //queue.enqueueWriteBuffer(buffer_B,CL_TRUE,0, bufSize, tcl);
-      queue.finish();
+        //write arrays A and B to the device
+        queue.enqueueWriteBuffer(buffer_A,CL_TRUE,0, bufSize, scl);
+        //queue.enqueueWriteBuffer(buffer_B,CL_TRUE,0, bufSize, tcl);
+        queue.finish();
 
-      std::vector<size_t> bxs = boxesForGauss(float(r), 3);
-
-      for(int i:{0,1,2}){
-        if(1){ // for Debug: if true, we can use the 1D kernel for horizontal blur 
-          boxBlurH_4.setArg(0, buffer_A);
-          boxBlurH_4.setArg(1, buffer_B);
-          boxBlurH_4.setArg(2, (int)w);
-          boxBlurH_4.setArg(3, (int)h);
-          boxBlurH_4.setArg(4, (int)((bxs[i] - 1) / 2));
-          queue.enqueueNDRangeKernel(boxBlurH_4, cl::NullRange, cl::NDRange(h), cl::NullRange);
-          auto err_code = queue.finish();
-          if(err_code !=CL_SUCCESS){
-            errors <<" Error executing: " << opencl_errstr(err_code) << std::endl;
-            return;
+        for(int i:{0,1,2}){
+          if(1){ // for Debug: if true, we can use the 1D kernel for horizontal blur
+            boxBlurH_4.setArg(0, buffer_A);
+            boxBlurH_4.setArg(1, buffer_B);
+            boxBlurH_4.setArg(2, (int)w);
+            boxBlurH_4.setArg(3, (int)h);
+            boxBlurH_4.setArg(4, (int)((bxs[i] - 1) / 2));
+            queue.enqueueNDRangeKernel(boxBlurH_4, cl::NullRange, cl::NDRange(h), cl::NullRange);
+            queue.finish();
           }
+
+          if(1){ // for Debug: if true, we can use the 1D kernel for vertical blur
+            boxBlurT_4.setArg(0, buffer_B);
+            boxBlurT_4.setArg(1, buffer_A);
+            boxBlurT_4.setArg(2, (int)w);
+            boxBlurT_4.setArg(3, (int)h);
+            boxBlurT_4.setArg(4, (int)((bxs[i] - 1) / 2));
+            queue.enqueueNDRangeKernel(boxBlurT_4, cl::NullRange, cl::NDRange(w), cl::NullRange);
+            queue.finish();
+          }
+          //std::swap(buffer_B,buffer_A);
         }
 
-        if(1){ // for Debug: if true, we can use the 1D kernel for vertical blur
-          boxBlurT_4.setArg(0, buffer_B);
-          boxBlurT_4.setArg(1, buffer_A);
-          boxBlurT_4.setArg(2, (int)w);
-          boxBlurT_4.setArg(3, (int)h);
-          boxBlurT_4.setArg(4, (int)((bxs[i] - 1) / 2));
-          queue.enqueueNDRangeKernel(boxBlurT_4, cl::NullRange, cl::NDRange(w), cl::NullRange);
-          auto err_code = queue.finish();
-          if(err_code !=CL_SUCCESS){
-            errors <<" Error executing: " << opencl_errstr(err_code) << std::endl;
-            return;
-          }
-        }
-        //std::swap(buffer_B,buffer_A);
+        // please note that result is in array_A as we alternalte input and output arrays
+        queue.enqueueReadBuffer(buffer_A, CL_TRUE, 0, bufSize, scl);
+        queue.finish();
+      } catch (const cl::Error& e) {
+        errors << e.what() << ": " << opencl_errstr(e.err())
+               << " (" << e.err() << ")" << std::endl;
+        return;
       }
-
-      // please note that result is in array_A as we alternalte input and output arrays
-      queue.enqueueReadBuffer(buffer_A, CL_TRUE, 0, bufSize, scl);
-      queue.finish();
     }
   }
 
@@ -349,6 +293,16 @@ GaussBlurEngine::~GaussBlurEngine(){}
 
 void GaussBlurEngine::doBlur(float* scl, size_t w, size_t h, size_t r)
 {
+  if(w == 0 || h == 0)
+    return;
+  if(!scl)
+    throw std::invalid_argument("Blur image must not be null");
+  const size_t maxPixels = std::numeric_limits<size_t>::max() / (3 * sizeof(float));
+  if(w > maxPixels / h || w > size_t(std::numeric_limits<int>::max()) ||
+     h > size_t(std::numeric_limits<int>::max()))
+    throw std::length_error("Blur image dimensions are too large");
+  if(r == 0)
+    return;
 #ifdef OpenCL_FOUND
   if(!oclGaussBlur)
     oclGaussBlur.reset(new GaussBlurAccelerator());
